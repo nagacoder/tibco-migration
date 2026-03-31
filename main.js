@@ -3,7 +3,7 @@ const path = require('path');
 const glob = require('glob');
 
 // Match method blocks WITH their leading annotations
-const METHOD_BLOCK_REGEX = /^( *)((?:@[\w()"', =\n]+\s*)*)(public|protected|private)(\s+\S+\s+\w+\s*\([^)]*\)\s*(?:throws\s+[\w,\s]+)?)\s*\{/gm;
+const METHOD_BLOCK_REGEX = /^( *)((?:@\w+(?:\([^)]*\))?\s*)*)(public|protected|private)(\s+\S+\s+\w+\s*\([^)]*\)\s*(?:throws\s+[\w,\s]+)?)\s*\{/gm;
 
 function getExistingJavaDoc(content, matchIndex) {
   const before = content.substring(0, matchIndex).trimEnd();
