@@ -5,9 +5,45 @@ const glob = require('glob');
 // Match method blocks WITH their leading annotations
 const METHOD_BLOCK_REGEX = /^( *)((?:@[\w()"', =\n]+\s*)*)(public|protected|private)(\s+\S+\s+\w+\s*\([^)]*\)\s*(?:throws\s+[\w,\s]+)?)\s*\{/gm;
 
-function hasJavaDoc(content, matchIndex) {
+function getExistingJavaDoc(content, matchIndex) {
   const before = content.substring(0, matchIndex).trimEnd();
-  return before.endsWith('*/');
+  if (!before.endsWith('*/')) return null;
+
+  const closeIdx = before.lastIndexOf('*/');
+  const openIdx = before.lastIndexOf('/**');
+  if (openIdx === -1) return null;
+
+  return {
+    text: before.substring(openIdx, closeIdx + 2),
+    start: openIdx,
+    end: closeIdx + 2
+  };
+}
+
+function patchJavaDoc(existingDoc, methodSignature, indent) {
+  const paramRegex = /\(([^)]*)\)/;
+  const paramMatch = methodSignature.match(paramRegex);
+  const params = paramMatch && paramMatch[1].trim()
+    ? paramMatch[1].split(',').map(p => p.trim().split(/\s+/).pop())
+    : [];
+
+  const insertions = [];
+
+  params.forEach(param => {
+    if (param && !existingDoc.text.includes(`@param ${param}`)) {
+      insertions.push(`${indent} * @param ${param} TODO`);
+    }
+  });
+
+  if (!methodSignature.includes(' void ') && !existingDoc.text.includes('@return')) {
+    insertions.push(`${indent} * @return TODO`);
+  }
+
+  if (insertions.length === 0) return null;
+
+  const lastStarSlash = existingDoc.text.lastIndexOf('*/');
+  const beforeClose = existingDoc.text.substring(0, lastStarSlash).replace(/\s+$/, '');
+  return beforeClose + '\n' + insertions.join('\n') + '\n' + indent + ' */';
 }
 
 function buildJavaDoc(methodSignature, indent) {
@@ -33,7 +69,7 @@ function buildJavaDoc(methodSignature, indent) {
 }
 
 function processFile(filePath) {
-  let content = fs.readFileSync(filePath, 'utf8');
+  let content = fs.readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n');
   let modified = false;
   const matches = [];
 
@@ -53,10 +89,20 @@ function processFile(filePath) {
   // Process in reverse to preserve indices
   for (let i = matches.length - 1; i >= 0; i--) {
     const m = matches[i];
-    if (!hasJavaDoc(content, m.index)) {
+    const existingDoc = getExistingJavaDoc(content, m.index);
+
+    if (!existingDoc) {
+      // No javadoc — generate a full one
       const javadoc = buildJavaDoc(m.signature, m.indent);
       content = content.substring(0, m.index) + javadoc + '\n' + content.substring(m.index);
       modified = true;
+    } else {
+      // Existing javadoc — patch any missing @param / @return tags
+      const patched = patchJavaDoc(existingDoc, m.signature, m.indent);
+      if (patched) {
+        content = content.substring(0, existingDoc.start) + patched + content.substring(existingDoc.end);
+        modified = true;
+      }
     }
   }
 
@@ -67,7 +113,8 @@ function processFile(filePath) {
 }
 
 function run(rootDir) {
-  const files = glob.sync(`${rootDir}/**/*.java`, { ignore: '**/test/**' });
+  const normalizedRoot = rootDir.replace(/\\/g, '/');
+  const files = glob.sync(`${normalizedRoot}/**/*.java`, { ignore: '**/test/**' });
   console.log(`Found ${files.length} Java files...`);
   files.forEach(processFile);
   console.log('Done!');
